@@ -129,13 +129,16 @@ describe('origin checks', () => {
     assert.equal(isAllowedHost('villavisoun.com'), true);
     assert.equal(isAllowedHost('www.villavisoun.com'), true);
     assert.equal(isAllowedHost('villavsioun-git-feature.vercel.app'), true);
+    assert.equal(isAllowedHost('villavsioun.vercel.app'), true);
+    assert.equal(isAllowedHost('evil.vercel.app'), false);
     assert.equal(isAllowedHost('evil.example'), false);
     assert.equal(hostnameFromUrl('https://www.villavisoun.com/'), 'www.villavisoun.com');
   });
 
   it('reads Origin or Referer from the request', () => {
     assert.equal(isAllowedRequest({ headers: { origin: 'https://villavisoun.com' } }), true);
-    assert.equal(isAllowedRequest({ headers: { referer: 'https://preview.vercel.app/' } }), true);
+    assert.equal(isAllowedRequest({ headers: { referer: 'https://villavsioun-git-cursor-call.vercel.app/' } }), true);
+    assert.equal(isAllowedRequest({ headers: { origin: 'https://evil.vercel.app' } }), false);
     assert.equal(isAllowedRequest({ headers: {} }), false);
   });
 });
