@@ -203,7 +203,12 @@
       if (!interactionId) return;
       if (state.loggedInteractionId === interactionId) return;
       var durationSec = callDurationSec();
-      if (durationSec < 1 && state.transcriptTurns.length === 0) return;
+      if (durationSec < 1 && state.transcriptTurns.length === 0) {
+        // page_hidden can fire while a call is still active, so keep short
+        // empty calls eligible to log later. Terminal ends should not.
+        if (endReason !== 'page_hidden') state.loggedInteractionId = interactionId;
+        return;
+      }
       state.loggedInteractionId = interactionId;
       var payload = {
         session_id: interactionId,
@@ -735,7 +740,9 @@
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape' && state.open) endCall(true, 'drawer_closed');
     });
-    window.addEventListener('pagehide', function () {
+    window.addEventListener('pagehide', function (event) {
+      // persisted means the page may enter bfcache and be restored later.
+      if (event.persisted) return;
       sendCallLog('page_hidden');
     });
     window.addEventListener('offline', function () {
