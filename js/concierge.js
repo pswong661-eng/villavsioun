@@ -752,7 +752,11 @@
       if (event.key === 'Escape' && state.open) endCall(true, 'drawer_closed');
     });
     window.addEventListener('pagehide', function () {
-      freezeCallDuration();
+      // Freeze only when this hide will actually send a log. A sub-second
+      // empty call may resume after bfcache restore and should still log later.
+      if (callDurationSec() >= 1 || state.transcriptTurns.length > 0) {
+        freezeCallDuration();
+      }
       sendCallLog('page_hidden');
     });
     window.addEventListener('offline', function () {
