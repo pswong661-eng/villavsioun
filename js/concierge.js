@@ -254,7 +254,23 @@
     if (!navigator.onLine) {
       return 'You appear to be offline. Please reconnect and try again.';
     }
+    if (err.name === 'AbortError' || err.code === 'ABORT_ERR') {
+      return 'The concierge took too long to start. Please try again.';
+    }
     return err.message || 'The connection dropped. Please try again.';
+  }
+
+  async function abandonSession(session) {
+    if (!session) return;
+    try {
+      await session.complete();
+    } catch (err) {
+      try {
+        session.detach();
+      } catch (detachErr) {
+        // Ignore cleanup errors for a session that is no longer current.
+      }
+    }
   }
 
   async function connectSession(isReconnect, generation) {
@@ -277,11 +293,7 @@
       { timeout_ms: 30000 }
     );
     if (!isReconnect && generation && !isCurrentCall(generation)) {
-      try {
-        await session.complete();
-      } catch (err) {
-        try { session.detach(); } catch (detachErr) {}
-      }
+      await abandonSession(session);
       return;
     }
     state.session = session;
@@ -292,17 +304,23 @@
         'The guest just opened the Villa Visoun website concierge. Please greet them warmly now in one or two short sentences, then wait for them to speak.'
       );
     }
-    if (!isReconnect && generation && !isCurrentCall(generation)) {
-      await endCall(false);
+    if (!isReconnect && generation && state.generation !== generation) {
+      // A newer call may already own global state. Only abandon this session.
+      if (state.session === session) {
+        await endCall(false);
+      } else {
+        await abandonSession(session);
+      }
       return;
     }
-    listen(session);
+    listen(session, generation);
   }
 
-  async function listen(session) {
+  async function listen(session, generation) {
     var transcripts = {};
     try {
       for await (var event of session.receive()) {
+        if (state.session !== session || (generation && state.generation !== generation)) break;
         if (!event || !event.event_type) continue;
         var type = event.event_type;
         if (type === 'interaction.requires_reconnection') {
@@ -343,19 +361,21 @@
         }
       }
     } catch (err) {
-      if (!state.ending && !state.reconnecting) {
+      if (state.session === session && (!generation || state.generation === generation) && !state.ending && !state.reconnecting) {
         showError(friendlyError(err));
         setStatus('ended');
       }
     }
 
-    if (state.reconnecting && !state.ending) {
+    if (state.session === session && (!generation || state.generation === generation) && state.reconnecting && !state.ending) {
       state.reconnecting = false;
       try {
         await connectSession(true, state.generation);
       } catch (err) {
-        showError('The connection dropped. Please end the conversation and try again.');
-        setStatus('ended');
+        if (!generation || state.generation === generation) {
+          showError('The connection dropped. Please end the conversation and try again.');
+          setStatus('ended');
+        }
       }
     }
   }
