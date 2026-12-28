@@ -1,0 +1,16 @@
+{
+  "name": "villavisoun",
+  "private": true,
+  "description": "Villa Visoun static site with Call AI Concierge",
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "bundle:concierge": "esbuild node_modules/@google/genai/dist/web/index.mjs --bundle --format=esm --platform=browser --minify --outfile=js/vendor/gemini-live.mjs --legal-comments=inline"
+  },
+  "devDependencies": {
+    "@google/genai": "3.12.0",
+    "esbuild": "0.28.2"
+  }
+}
