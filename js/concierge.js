@@ -157,6 +157,46 @@
     return count;
   }
 
+  var MAX_LOG_BODY_BYTES = 60 * 1024;
+
+  function utf8ByteLength(text) {
+    var value = String(text || '');
+    if (typeof TextEncoder === 'function') {
+      return new TextEncoder().encode(value).length;
+    }
+    return unescape(encodeURIComponent(value)).length;
+  }
+
+  function truncateUtf8(text, maxBytes) {
+    var value = String(text || '');
+    if (maxBytes <= 0) return '';
+    if (utf8ByteLength(value) <= maxBytes) return value;
+    var low = 0;
+    var high = value.length;
+    while (low < high) {
+      var mid = Math.ceil((low + high) / 2);
+      if (utf8ByteLength(value.slice(0, mid)) <= maxBytes) low = mid;
+      else high = mid - 1;
+    }
+    if (low > 0) {
+      var code = value.charCodeAt(low - 1);
+      if (code >= 0xd800 && code <= 0xdbff) low -= 1;
+    }
+    return value.slice(0, low);
+  }
+
+  function serializeCallLog(payload) {
+    var body = JSON.stringify(payload);
+    if (utf8ByteLength(body) <= MAX_LOG_BODY_BYTES) return body;
+    var transcript = String(payload.transcript || '');
+    while (transcript && utf8ByteLength(body) > MAX_LOG_BODY_BYTES) {
+      transcript = truncateUtf8(transcript, Math.max(0, utf8ByteLength(transcript) - 1024));
+      payload.transcript = transcript;
+      body = JSON.stringify(payload);
+    }
+    return body;
+  }
+
   function sendCallLog(endReason) {
     try {
       var interactionId = state.interactionId;
@@ -184,7 +224,7 @@
           'Content-Type': 'application/json',
           'X-Villa-Concierge': '1',
         },
-        body: JSON.stringify(payload),
+        body: serializeCallLog(payload),
       }).catch(function () {});
     } catch (err) {
       // Logging must never interrupt the voice UI.

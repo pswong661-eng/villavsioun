@@ -8,7 +8,9 @@ const {
   signWebhookBody,
   verifyWebhookSignature,
   normalizeCallLog,
+  clampUtf8,
   MAX_BODY_BYTES,
+  FIELD_LIMITS,
 } = require('../lib/concierge/call-log');
 const {
   checkLogRateLimit,
@@ -132,6 +134,22 @@ describe('payload validation and clamping', () => {
     assert.equal(payload.page_url.length, 500);
     assert.equal(payload.device.length, 80);
     assert.equal(payload.timestamp_ict, '2026-12-29 02:18:05 ICT');
+  });
+
+  it('clamps multibyte transcripts by UTF-8 byte size', () => {
+    const thai = 'ก'.repeat(20000);
+    assert.ok(Buffer.byteLength(thai, 'utf8') > FIELD_LIMITS.transcriptBytes);
+    const clamped = clampUtf8(thai, FIELD_LIMITS.transcript, FIELD_LIMITS.transcriptBytes);
+    assert.ok(Buffer.byteLength(clamped, 'utf8') <= FIELD_LIMITS.transcriptBytes);
+    assert.ok(clamped.length < thai.length);
+
+    const payload = normalizeCallLog({
+      session_id: 'interactions/abc',
+      duration_sec: 12,
+      end_reason: 'user_ended',
+      transcript: thai,
+    });
+    assert.ok(Buffer.byteLength(payload.transcript, 'utf8') <= FIELD_LIMITS.transcriptBytes);
   });
 });
 
