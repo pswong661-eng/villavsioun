@@ -763,6 +763,7 @@
       if (event.key === 'Escape' && state.open) endCall(true, 'drawer_closed');
     });
     window.addEventListener('pagehide', function () {
+      freezeCallDuration();
       sendCallLog('page_hidden');
     });
     window.addEventListener('pageshow', function (event) {
