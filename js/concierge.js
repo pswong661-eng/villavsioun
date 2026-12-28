@@ -28,6 +28,10 @@
     authToken: '',
     sdk: null,
     generation: 0,
+    transcriptTurns: [],
+    callStartedAt: 0,
+    callEndedAt: 0,
+    loggedInteractionId: '',
   };
 
   var els = {};
@@ -59,6 +63,182 @@
     line.textContent = (source === 'user' ? 'You: ' : 'Concierge: ') + text;
     els.transcript.appendChild(line);
     els.transcript.scrollTop = els.transcript.scrollHeight;
+    state.transcriptTurns.push({
+      role: source === 'user' ? 'guest' : 'concierge',
+      text: String(text),
+    });
+  }
+
+  function resetCallLogState() {
+    state.transcriptTurns = [];
+    state.callStartedAt = 0;
+    state.callEndedAt = 0;
+    state.loggedInteractionId = '';
+  }
+
+  function freezeCallDuration() {
+    if (state.callStartedAt && !state.callEndedAt) state.callEndedAt = Date.now();
+  }
+
+  function callDurationSec() {
+    if (!state.callStartedAt) return 0;
+    var endedAt = state.callEndedAt || Date.now();
+    return Math.max(0, Math.floor((endedAt - state.callStartedAt) / 1000));
+  }
+
+  function guestTranscriptText() {
+    var parts = [];
+    for (var i = 0; i < state.transcriptTurns.length; i += 1) {
+      if (state.transcriptTurns[i].role === 'guest') parts.push(state.transcriptTurns[i].text);
+    }
+    return parts.join(' ').trim();
+  }
+
+  function fullTranscriptText() {
+    var parts = [];
+    for (var i = 0; i < state.transcriptTurns.length; i += 1) {
+      parts.push(state.transcriptTurns[i].text);
+    }
+    return parts.join(' ').trim();
+  }
+
+  function languageFromLocale(locale) {
+    var value = String(locale || '').toLowerCase();
+    if (value.indexOf('th') === 0) return 'Thai';
+    if (value.indexOf('lo') === 0) return 'Lao';
+    if (value.indexOf('zh') === 0) return 'Chinese';
+    if (value.indexOf('en') === 0 || !value) return 'English';
+    try {
+      var name = new Intl.DisplayNames(['en'], { type: 'language' }).of(value.split('-')[0]);
+      if (name) return name;
+    } catch (err) {
+      // Fall through to English when the locale cannot be named.
+    }
+    return 'English';
+  }
+
+  function detectLanguage() {
+    var text = guestTranscriptText() || fullTranscriptText();
+    if (/[\u0E00-\u0E7F]/.test(text)) return 'Thai';
+    if (/[\u0E80-\u0EFF]/.test(text)) return 'Lao';
+    if (/[\u3400-\u9FFF\uF900-\uFAFF]/.test(text)) return 'Chinese';
+    return languageFromLocale(navigator.language || navigator.userLanguage || 'en');
+  }
+
+  function summarizeDevice(ua) {
+    var value = String(ua || '');
+    var mobile = /Mobi|Android|iPhone|iPad|iPod/i.test(value);
+    var kind = mobile ? 'Mobile' : 'Desktop';
+    var browser = 'Browser';
+    if (/Edg\//.test(value)) browser = 'Edge';
+    else if (/SamsungBrowser\//.test(value)) browser = 'Samsung';
+    else if (/Firefox\//.test(value)) browser = 'Firefox';
+    else if (/Chrome\//.test(value) || /CriOS\//.test(value)) browser = 'Chrome';
+    else if (/Safari\//.test(value)) browser = 'Safari';
+    return kind + ' ' + browser;
+  }
+
+  function formatTranscript() {
+    var lines = [];
+    for (var i = 0; i < state.transcriptTurns.length; i += 1) {
+      var turn = state.transcriptTurns[i];
+      lines.push((turn.role === 'guest' ? 'Guest: ' : 'Concierge: ') + turn.text);
+    }
+    return lines.join('\n');
+  }
+
+  function firstGuestQuestion() {
+    for (var i = 0; i < state.transcriptTurns.length; i += 1) {
+      if (state.transcriptTurns[i].role === 'guest') {
+        return String(state.transcriptTurns[i].text || '').trim().slice(0, 240);
+      }
+    }
+    return '';
+  }
+
+  function countTurns(role) {
+    var count = 0;
+    for (var i = 0; i < state.transcriptTurns.length; i += 1) {
+      if (state.transcriptTurns[i].role === role) count += 1;
+    }
+    return count;
+  }
+
+  var MAX_LOG_BODY_BYTES = 60 * 1024;
+
+  function utf8ByteLength(text) {
+    var value = String(text || '');
+    if (typeof TextEncoder === 'function') {
+      return new TextEncoder().encode(value).length;
+    }
+    return unescape(encodeURIComponent(value)).length;
+  }
+
+  function truncateUtf8(text, maxBytes) {
+    var value = String(text || '');
+    if (maxBytes <= 0) return '';
+    if (utf8ByteLength(value) <= maxBytes) return value;
+    var low = 0;
+    var high = value.length;
+    while (low < high) {
+      var mid = Math.ceil((low + high) / 2);
+      if (utf8ByteLength(value.slice(0, mid)) <= maxBytes) low = mid;
+      else high = mid - 1;
+    }
+    if (low > 0) {
+      var code = value.charCodeAt(low - 1);
+      if (code >= 0xd800 && code <= 0xdbff) low -= 1;
+    }
+    return value.slice(0, low);
+  }
+
+  function serializeCallLog(payload) {
+    var body = JSON.stringify(payload);
+    if (utf8ByteLength(body) <= MAX_LOG_BODY_BYTES) return body;
+    var transcript = String(payload.transcript || '');
+    while (transcript && utf8ByteLength(body) > MAX_LOG_BODY_BYTES) {
+      transcript = truncateUtf8(transcript, Math.max(0, utf8ByteLength(transcript) - 1024));
+      payload.transcript = transcript;
+      body = JSON.stringify(payload);
+    }
+    return body;
+  }
+
+  function sendCallLog(endReason) {
+    try {
+      var interactionId = state.interactionId;
+      if (!interactionId) return;
+      if (state.loggedInteractionId === interactionId) return;
+      var durationSec = callDurationSec();
+      if (durationSec < 1 && state.transcriptTurns.length === 0) {
+        if (state.callEndedAt) state.loggedInteractionId = interactionId;
+        return;
+      }
+      state.loggedInteractionId = interactionId;
+      var payload = {
+        session_id: interactionId,
+        duration_sec: durationSec,
+        end_reason: endReason,
+        language: detectLanguage(),
+        guest_turns: countTurns('guest'),
+        ai_turns: countTurns('concierge'),
+        first_guest_question: firstGuestQuestion(),
+        transcript: formatTranscript(),
+        page_url: location.href,
+        device: summarizeDevice(navigator.userAgent),
+      };
+      fetch('/api/log-call', {
+        method: 'POST',
+        keepalive: true,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Villa-Concierge': '1',
+        },
+        body: serializeCallLog(payload),
+      }).catch(function () {});
+    } catch (err) {
+      // Logging must never interrupt the voice UI.
+    }
   }
 
   function rmsFromAnalyser(analyser) {
@@ -300,6 +480,7 @@
       return;
     }
     state.session = session;
+    if (!state.callStartedAt) state.callStartedAt = Date.now();
     if (state.muted) session.transport.setAudioEnabled(false);
     setStatus('listening');
     if (!isReconnect) {
@@ -362,14 +543,22 @@
           }
         } else if (type === 'error') {
           showError('The concierge hit a problem. Please end the conversation and try again.');
-        } else if (type === 'interaction.completed' || type === 'interaction.cancelled') {
+        } else if (type === 'interaction.completed') {
           setStatus('ended');
+          freezeCallDuration();
+          sendCallLog('session_completed');
+        } else if (type === 'interaction.cancelled') {
+          setStatus('ended');
+          freezeCallDuration();
+          sendCallLog('session_cancelled');
         }
       }
     } catch (err) {
       if (state.session === session && (!generation || state.generation === generation) && !state.ending && !state.reconnecting) {
         showError(friendlyError(err));
         setStatus('ended');
+        freezeCallDuration();
+        sendCallLog('connection_error');
       }
     }
 
@@ -381,8 +570,21 @@
         if (!generation || state.generation === generation) {
           showError('The connection dropped. Please end the conversation and try again.');
           setStatus('ended');
+          freezeCallDuration();
+          sendCallLog('connection_error');
         }
       }
+      return;
+    }
+
+    if (
+      state.session === session &&
+      (!generation || state.generation === generation) &&
+      !state.ending &&
+      !state.reconnecting
+    ) {
+      freezeCallDuration();
+      sendCallLog(state.phase === 'ended' ? 'session_completed' : 'connection_error');
     }
   }
 
@@ -394,7 +596,9 @@
     state.mediaStream = null;
   }
 
-  async function endCall(closeDrawer) {
+  async function endCall(closeDrawer, endReason) {
+    freezeCallDuration();
+    sendCallLog(endReason || (closeDrawer ? 'drawer_closed' : 'user_ended'));
     state.ending = true;
     state.reconnecting = false;
     state.generation += 1;
@@ -450,6 +654,8 @@
     els.mute.textContent = 'Mute';
     state.muted = false;
     state.ending = false;
+    resetCallLogState();
+    state.interactionId = '';
     state.generation += 1;
     var generation = state.generation;
     resetTransport();
@@ -484,7 +690,7 @@
     } catch (err) {
       if (state.generation !== generation) return;
       showError(friendlyError(err));
-      await endCall(false);
+      await endCall(false, 'connection_error');
     }
   }
 
@@ -530,20 +736,28 @@
 
     els.mute.addEventListener('click', toggleMute);
     els.end.addEventListener('click', function () {
-      endCall(false);
+      endCall(false, 'user_ended');
     });
     els.close.addEventListener('click', function () {
-      endCall(true);
+      endCall(true, 'drawer_closed');
     });
     els.overlay.addEventListener('click', function (event) {
-      if (event.target === els.overlay) endCall(true);
+      if (event.target === els.overlay) endCall(true, 'drawer_closed');
     });
     els.transcriptToggle.addEventListener('click', function () {
       var open = els.transcript.classList.toggle('is-open');
       els.transcriptToggle.textContent = open ? 'Hide transcript' : 'Show transcript';
     });
     document.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape' && state.open) endCall(true);
+      if (event.key === 'Escape' && state.open) endCall(true, 'drawer_closed');
+    });
+    window.addEventListener('pagehide', function () {
+      // Freeze only when this hide will actually send a log. A sub-second
+      // empty call may resume after bfcache restore and should still log later.
+      if (callDurationSec() >= 1 || state.transcriptTurns.length > 0) {
+        freezeCallDuration();
+      }
+      sendCallLog('page_hidden');
     });
     window.addEventListener('offline', function () {
       if (state.open && state.phase !== 'ended' && state.phase !== 'idle') {
