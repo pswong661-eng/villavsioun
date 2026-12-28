@@ -82,6 +82,29 @@ describe('iCal parsing', () => {
     assert.match(result.message, /confirmed with Eric/);
   });
 
+  it('falls back when the calendar body is not an iCalendar feed', async () => {
+    resetIcalCache();
+    const result = await loadBookedNights('https://example.test/calendar.ics', async () => ({
+      ok: true,
+      status: 200,
+      text: async () => '<html>not a calendar</html>',
+    }));
+    assert.equal(result.ok, false);
+    assert.match(result.message, /confirmed with Eric/);
+  });
+
+  it('falls back when the calendar fetch times out', async () => {
+    resetIcalCache();
+    const result = await loadBookedNights(
+      'https://example.test/calendar.ics',
+      () => new Promise(() => {}),
+      Date.now(),
+      30
+    );
+    assert.equal(result.ok, false);
+    assert.match(result.message, /confirmed with Eric/);
+  });
+
   it('caches a successful calendar fetch', async () => {
     resetIcalCache();
     let calls = 0;

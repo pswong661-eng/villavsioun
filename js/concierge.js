@@ -27,6 +27,7 @@
     interactionId: '',
     authToken: '',
     sdk: null,
+    generation: 0,
   };
 
   var els = {};
@@ -184,11 +185,40 @@
     }
   }
 
-  async function createServerSession() {
-    var response = await fetch('/api/live-session', {
-      method: 'POST',
-      headers: { Accept: 'application/json' },
+  function isCurrentCall(generation) {
+    return state.generation === generation && state.open && !state.ending;
+  }
+
+  function stopStream(stream) {
+    if (!stream) return;
+    stream.getTracks().forEach(function (track) {
+      track.stop();
     });
+  }
+
+  function resetTransport() {
+    if (!state.transport) return;
+    try {
+      if (typeof state.transport.close === 'function') state.transport.close();
+    } catch (err) {
+      // Ignore transport cleanup errors between calls.
+    }
+    state.transport = null;
+  }
+
+  async function createServerSession() {
+    var controller = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = controller ? window.setTimeout(function () { controller.abort(); }, 25000) : 0;
+    var response;
+    try {
+      response = await fetch('/api/live-session', {
+        method: 'POST',
+        headers: { Accept: 'application/json' },
+        signal: controller ? controller.signal : undefined,
+      });
+    } finally {
+      if (timer) window.clearTimeout(timer);
+    }
     var payload = {};
     try {
       payload = await response.json();
@@ -227,10 +257,12 @@
     return err.message || 'The connection dropped. Please try again.';
   }
 
-  async function connectSession(isReconnect) {
+  async function connectSession(isReconnect, generation) {
     var sdk = await loadSdk();
+    if (!isReconnect && generation && !isCurrentCall(generation)) return;
     var ai = new sdk.GoogleGenAI({ apiKey: state.authToken, apiVersion: 'v1beta' });
-    if (!state.transport) {
+    if (!isReconnect || !state.transport) {
+      resetTransport();
       state.transport = new sdk.InteractionWebRTCTransport({
         mediaStream: state.mediaStream,
         audioElement: els.remoteAudio,
@@ -244,13 +276,25 @@
       { transport: state.transport, api_version: 'v1beta' },
       { timeout_ms: 30000 }
     );
+    if (!isReconnect && generation && !isCurrentCall(generation)) {
+      try {
+        await session.complete();
+      } catch (err) {
+        try { session.detach(); } catch (detachErr) {}
+      }
+      return;
+    }
     state.session = session;
     if (state.muted) session.transport.setAudioEnabled(false);
-    setStatus(isReconnect ? 'listening' : 'listening');
+    setStatus('listening');
     if (!isReconnect) {
       await session.send(
         'The guest just opened the Villa Visoun website concierge. Please greet them warmly now in one or two short sentences, then wait for them to speak.'
       );
+    }
+    if (!isReconnect && generation && !isCurrentCall(generation)) {
+      await endCall(false);
+      return;
     }
     listen(session);
   }
@@ -308,7 +352,7 @@
     if (state.reconnecting && !state.ending) {
       state.reconnecting = false;
       try {
-        await connectSession(true);
+        await connectSession(true, state.generation);
       } catch (err) {
         showError('The connection dropped. Please end the conversation and try again.');
         setStatus('ended');
@@ -327,6 +371,7 @@
   async function endCall(closeDrawer) {
     state.ending = true;
     state.reconnecting = false;
+    state.generation += 1;
     var session = state.session;
     state.session = null;
     if (session) {
@@ -341,6 +386,7 @@
       }
     }
     stopTracks();
+    resetTransport();
     if (els.remoteAudio) els.remoteAudio.srcObject = null;
     stopVisualiser();
     setStatus('ended');
@@ -368,12 +414,19 @@
   }
 
   async function startCall() {
+    if (state.phase === 'connecting' || state.phase === 'listening' || state.phase === 'speaking' || state.phase === 'reconnecting') {
+      openDrawer();
+      return;
+    }
     clearError();
     els.transcript.innerHTML = '';
     els.mute.disabled = false;
     els.mute.textContent = 'Mute';
     state.muted = false;
     state.ending = false;
+    state.generation += 1;
+    var generation = state.generation;
+    resetTransport();
     openDrawer();
     setStatus('connecting');
     startVisualiser();
@@ -381,24 +434,31 @@
     try {
       unlockPlayback();
       await ensureAudioContext();
-      state.mediaStream = await requestMic();
+      if (!isCurrentCall(generation)) return;
+      var stream = await requestMic();
+      if (!isCurrentCall(generation)) {
+        stopStream(stream);
+        return;
+      }
+      state.mediaStream = stream;
       connectAnalyser(state.mediaStream, 'mic');
       var sessionInfo = await createServerSession();
+      if (!isCurrentCall(generation)) return;
       state.interactionId = sessionInfo.interactionId;
       state.authToken = sessionInfo.authToken;
-      await connectSession(false);
+      await connectSession(false, generation);
+      if (!isCurrentCall(generation)) return;
       window.setTimeout(function () {
+        if (!isCurrentCall(generation)) return;
         if (els.remoteAudio && els.remoteAudio.srcObject) {
           connectAnalyser(els.remoteAudio.srcObject, 'remote');
           els.remoteAudio.play().catch(function () {});
         }
       }, 400);
     } catch (err) {
+      if (state.generation !== generation) return;
       showError(friendlyError(err));
-      setStatus('ended');
-      stopTracks();
-      stopVisualiser();
-      els.mute.disabled = true;
+      await endCall(false);
     }
   }
 
@@ -426,9 +486,6 @@
 
     document.querySelectorAll('[data-concierge-open]').forEach(function (button) {
       button.addEventListener('click', function () {
-        if (typeof gtag === 'function') {
-          gtag('event', 'cta_click', { cta_id: button.getAttribute('data-cta') || 'concierge' });
-        }
         startCall();
       });
     });
