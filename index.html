@@ -496,6 +496,7 @@
       .sticky-book{display:flex;flex-wrap:wrap;}
     }
   </style>
+  <link rel="stylesheet" href="css/concierge.css" />
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -516,6 +517,7 @@
         <a href="https://www.trip.com/hotels/detail/?hotelId=132861614" class="btn trip" target="_blank" rel="noopener noreferrer" data-cta="hero-trip" data-vv-href="trip">Book on Trip.com</a>
         <a href="https://www.airbnb.com/rooms/51207885?source_impression_id=p3_1784564821_P3p9fYojk3taNBdD" class="btn" target="_blank" rel="noopener noreferrer" data-cta="hero-airbnb" data-vv-href="airbnb">Check Availability on Airbnb</a>
         <a href="mailto:alcapone.ericio@agentmail.to?subject=Villa%20Visoun%20enquiry&body=Hi%2C%20I%20saw%20Villa%20Visoun%20online.%20Please%20send%20availability." class="btn secondary" data-cta="hero-email" data-vv-href="mailto">Email Us</a>
+        <button type="button" class="btn concierge" data-concierge-open data-cta="hero-concierge">Call AI Concierge</button>
       </div>
       <div class="hero-note">Free airport transfer &middot; 100% response rate &middot; Replies within the hour</div>
     </div>
@@ -718,6 +720,7 @@
         <a href="https://www.trip.com/hotels/detail/?hotelId=132861614" class="btn trip" target="_blank" rel="noopener noreferrer" data-cta="cta-band-trip" data-vv-href="trip">Book on Trip.com</a>
         <a href="https://www.airbnb.com/rooms/51207885?source_impression_id=p3_1784564821_P3p9fYojk3taNBdD" class="btn" target="_blank" rel="noopener noreferrer" data-cta="cta-band-airbnb" data-vv-href="airbnb">Check Availability on Airbnb</a>
         <a href="mailto:alcapone.ericio@agentmail.to?subject=Villa%20Visoun%20enquiry&body=Hi%2C%20I%20saw%20Villa%20Visoun%20online.%20Please%20send%20availability." class="btn secondary" data-cta="cta-band-email" data-vv-href="mailto">Ask a Question First</a>
+        <button type="button" class="btn concierge" data-concierge-open data-cta="cta-band-concierge">Call AI Concierge</button>
       </div>
     </section>
   </main>
@@ -746,6 +749,38 @@
     <div class="sticky-rating">4.9★ on Airbnb &middot; 48 reviews &middot; Superhost</div>
   </div>
 
+  <button type="button" class="concierge-float" data-concierge-open data-cta="float-concierge" aria-haspopup="dialog">
+    <i class="fas fa-microphone" aria-hidden="true"></i>
+    Call AI Concierge
+  </button>
+
+  <div class="concierge-overlay" id="concierge-overlay" aria-hidden="true">
+    <div class="concierge-drawer" role="dialog" aria-modal="true" aria-labelledby="concierge-title">
+      <button type="button" class="concierge-close" id="concierge-close" aria-label="Close concierge">&times;</button>
+      <div class="concierge-kicker">Villa Visoun</div>
+      <h2 id="concierge-title">AI Concierge</h2>
+      <p class="concierge-lead">A quiet voice conversation about the villa, in English, Lao, Thai, Chinese, French, or Spanish.</p>
+      <div class="concierge-status" id="concierge-status"><span class="dot" aria-hidden="true"></span><span id="concierge-status-label">Connecting</span></div>
+      <div class="concierge-orb-wrap">
+        <div class="concierge-orb" id="concierge-orb">
+          <canvas id="concierge-orb-canvas" width="336" height="336" aria-hidden="true"></canvas>
+        </div>
+      </div>
+      <div class="concierge-wave" id="concierge-wave" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+      </div>
+      <div class="concierge-error" id="concierge-error" role="alert"></div>
+      <div class="concierge-actions">
+        <button type="button" class="concierge-mute" id="concierge-mute">Mute</button>
+        <button type="button" class="concierge-end" id="concierge-end">End Call</button>
+      </div>
+      <button type="button" class="concierge-transcript-toggle" id="concierge-transcript-toggle">Show transcript</button>
+      <div class="concierge-transcript" id="concierge-transcript" aria-live="polite"></div>
+      <p class="concierge-note">The concierge can share villa facts and point you to the Email, Airbnb, and Trip.com buttons. It cannot confirm a booking.</p>
+      <audio id="concierge-remote-audio" autoplay playsinline></audio>
+    </div>
+  </div>
+
   <!-- Leaflet Map -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
@@ -761,6 +796,7 @@
 
   <script src="js/site-content.js" defer></script>
   <script src="js/site-chrome.js" defer></script>
+  <script src="js/concierge.js" defer></script>
 
   <!-- CTA click tracking (GA4) -->
   <script>
