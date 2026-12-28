@@ -275,7 +275,7 @@
 
   async function connectSession(isReconnect, generation) {
     var sdk = await loadSdk();
-    if (!isReconnect && generation && !isCurrentCall(generation)) return;
+    if (generation && !isCurrentCall(generation)) return;
     var ai = new sdk.GoogleGenAI({ apiKey: state.authToken, apiVersion: 'v1beta' });
     if (!isReconnect || !state.transport) {
       resetTransport();
@@ -292,7 +292,7 @@
       { transport: state.transport, api_version: 'v1beta' },
       { timeout_ms: 30000 }
     );
-    if (!isReconnect && generation && !isCurrentCall(generation)) {
+    if (generation && !isCurrentCall(generation)) {
       await abandonSession(session);
       return;
     }
@@ -304,7 +304,7 @@
         'The guest just opened the Villa Visoun website concierge. Please greet them warmly now in one or two short sentences, then wait for them to speak.'
       );
     }
-    if (!isReconnect && generation && state.generation !== generation) {
+    if (generation && state.generation !== generation) {
       // A newer call may already own global state. Only abandon this session.
       if (state.session === session) {
         await endCall(false);
@@ -320,7 +320,10 @@
     var transcripts = {};
     try {
       for await (var event of session.receive()) {
-        if (state.session !== session || (generation && state.generation !== generation)) break;
+        if (state.session !== session || (generation && state.generation !== generation)) {
+          if (state.session !== session) await abandonSession(session);
+          break;
+        }
         if (!event || !event.event_type) continue;
         var type = event.event_type;
         if (type === 'interaction.requires_reconnection') {
