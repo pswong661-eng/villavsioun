@@ -128,17 +128,29 @@ describe('origin checks', () => {
   it('allows the villa domains and Vercel preview hosts', () => {
     assert.equal(isAllowedHost('villavisoun.com'), true);
     assert.equal(isAllowedHost('www.villavisoun.com'), true);
-    assert.equal(isAllowedHost('villavsioun-git-feature.vercel.app'), true);
+    assert.equal(isAllowedHost('villavsioun-git-cursor-call-19d596-eric-wongs-projects-cf3fc748.vercel.app'), true);
     assert.equal(isAllowedHost('villavsioun.vercel.app'), true);
+    assert.equal(isAllowedHost('villavsioun-git-feature.vercel.app'), false);
     assert.equal(isAllowedHost('evil.vercel.app'), false);
     assert.equal(isAllowedHost('evil.example'), false);
     assert.equal(hostnameFromUrl('https://www.villavisoun.com/'), 'www.villavisoun.com');
   });
 
   it('reads Origin or Referer from the request', () => {
-    assert.equal(isAllowedRequest({ headers: { origin: 'https://villavisoun.com' } }), true);
-    assert.equal(isAllowedRequest({ headers: { referer: 'https://villavsioun-git-cursor-call.vercel.app/' } }), true);
-    assert.equal(isAllowedRequest({ headers: { origin: 'https://evil.vercel.app' } }), false);
+    assert.equal(isAllowedRequest({
+      headers: { origin: 'https://villavisoun.com', 'x-villa-concierge': '1' },
+    }), true);
+    assert.equal(isAllowedRequest({
+      headers: {
+        referer: 'https://villavsioun-git-cursor-call-19d596-eric-wongs-projects-cf3fc748.vercel.app/',
+        host: 'villavsioun-git-cursor-call-19d596-eric-wongs-projects-cf3fc748.vercel.app',
+        'x-villa-concierge': '1',
+      },
+    }), true);
+    assert.equal(isAllowedRequest({
+      headers: { origin: 'https://villavsioun-lookalike.vercel.app', 'x-villa-concierge': '1' },
+    }), false);
+    assert.equal(isAllowedRequest({ headers: { origin: 'https://villavisoun.com' } }), false);
     assert.equal(isAllowedRequest({ headers: {} }), false);
   });
 });
@@ -251,19 +263,29 @@ describe('HTTP handler', () => {
   });
 
   it('rejects GET', async () => {
-    const result = await invoke({ method: 'GET', headers: { origin: 'https://www.villavisoun.com' } });
+    const result = await invoke({
+      method: 'GET',
+      headers: { origin: 'https://www.villavisoun.com', 'x-villa-concierge': '1' },
+    });
     assert.equal(result.status, 405);
   });
 
   it('rejects unknown origins', async () => {
-    const result = await invoke({ method: 'POST', headers: { origin: 'https://evil.example' } });
+    const result = await invoke({
+      method: 'POST',
+      headers: { origin: 'https://evil.example', 'x-villa-concierge': '1' },
+    });
     assert.equal(result.status, 403);
   });
 
   it('returns 503 when the API key is missing', async () => {
     const result = await invoke({
       method: 'POST',
-      headers: { origin: 'https://www.villavisoun.com', 'x-forwarded-for': '9.9.9.9' },
+      headers: {
+        origin: 'https://www.villavisoun.com',
+        'x-villa-concierge': '1',
+        'x-forwarded-for': '9.9.9.9',
+      },
     });
     assert.equal(result.status, 503);
     assert.equal(result.json.error, 'missing_api_key');
@@ -272,7 +294,11 @@ describe('HTTP handler', () => {
   it('returns 429 after too many requests from one IP', async () => {
     const req = {
       method: 'POST',
-      headers: { origin: 'https://villavisoun.com', 'x-forwarded-for': '8.8.8.8' },
+      headers: {
+        origin: 'https://villavisoun.com',
+        'x-villa-concierge': '1',
+        'x-forwarded-for': '8.8.8.8',
+      },
     };
     for (let i = 0; i < MAX_PER_WINDOW; i += 1) {
       const result = await invoke(req);

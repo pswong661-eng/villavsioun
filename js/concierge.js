@@ -213,7 +213,10 @@
     try {
       response = await fetch('/api/live-session', {
         method: 'POST',
-        headers: { Accept: 'application/json' },
+        headers: {
+          Accept: 'application/json',
+          'X-Villa-Concierge': '1',
+        },
         signal: controller ? controller.signal : undefined,
       });
     } finally {
