@@ -30,6 +30,7 @@
     generation: 0,
     transcriptTurns: [],
     callStartedAt: 0,
+    callEndedAt: 0,
     loggedInteractionId: '',
   };
 
@@ -71,12 +72,29 @@
   function resetCallLogState() {
     state.transcriptTurns = [];
     state.callStartedAt = 0;
+    state.callEndedAt = 0;
     state.loggedInteractionId = '';
+  }
+
+  function freezeCallDuration() {
+    if (state.callStartedAt && !state.callEndedAt) state.callEndedAt = Date.now();
+  }
+
+  function callStillActive() {
+    return Boolean(
+      state.interactionId &&
+      !state.callEndedAt &&
+      (state.phase === 'connecting' ||
+        state.phase === 'listening' ||
+        state.phase === 'speaking' ||
+        state.phase === 'reconnecting')
+    );
   }
 
   function callDurationSec() {
     if (!state.callStartedAt) return 0;
-    return Math.max(0, Math.floor((Date.now() - state.callStartedAt) / 1000));
+    var endedAt = state.callEndedAt || Date.now();
+    return Math.max(0, Math.floor((endedAt - state.callStartedAt) / 1000));
   }
 
   function guestTranscriptText() {
@@ -203,7 +221,10 @@
       if (!interactionId) return;
       if (state.loggedInteractionId === interactionId) return;
       var durationSec = callDurationSec();
-      if (durationSec < 1 && state.transcriptTurns.length === 0) return;
+      if (durationSec < 1 && state.transcriptTurns.length === 0) {
+        if (state.callEndedAt) state.loggedInteractionId = interactionId;
+        return;
+      }
       state.loggedInteractionId = interactionId;
       var payload = {
         session_id: interactionId,
@@ -535,9 +556,11 @@
           showError('The concierge hit a problem. Please end the conversation and try again.');
         } else if (type === 'interaction.completed') {
           setStatus('ended');
+          freezeCallDuration();
           sendCallLog('session_completed');
         } else if (type === 'interaction.cancelled') {
           setStatus('ended');
+          freezeCallDuration();
           sendCallLog('session_cancelled');
         }
       }
@@ -545,6 +568,7 @@
       if (state.session === session && (!generation || state.generation === generation) && !state.ending && !state.reconnecting) {
         showError(friendlyError(err));
         setStatus('ended');
+        freezeCallDuration();
         sendCallLog('connection_error');
       }
     }
@@ -557,6 +581,7 @@
         if (!generation || state.generation === generation) {
           showError('The connection dropped. Please end the conversation and try again.');
           setStatus('ended');
+          freezeCallDuration();
           sendCallLog('connection_error');
         }
       }
@@ -569,6 +594,7 @@
       !state.ending &&
       !state.reconnecting
     ) {
+      freezeCallDuration();
       sendCallLog(state.phase === 'ended' ? 'session_completed' : 'connection_error');
     }
   }
@@ -582,6 +608,7 @@
   }
 
   async function endCall(closeDrawer, endReason) {
+    freezeCallDuration();
     sendCallLog(endReason || (closeDrawer ? 'drawer_closed' : 'user_ended'));
     state.ending = true;
     state.reconnecting = false;
@@ -737,6 +764,11 @@
     });
     window.addEventListener('pagehide', function () {
       sendCallLog('page_hidden');
+    });
+    window.addEventListener('pageshow', function (event) {
+      if (!event.persisted || !callStillActive()) return;
+      // bfcache restore can continue the same call, so a later end may log again.
+      state.loggedInteractionId = '';
     });
     window.addEventListener('offline', function () {
       if (state.open && state.phase !== 'ended' && state.phase !== 'idle') {
