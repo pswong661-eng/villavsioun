@@ -80,17 +80,6 @@
     if (state.callStartedAt && !state.callEndedAt) state.callEndedAt = Date.now();
   }
 
-  function callStillActive() {
-    return Boolean(
-      state.interactionId &&
-      !state.callEndedAt &&
-      (state.phase === 'connecting' ||
-        state.phase === 'listening' ||
-        state.phase === 'speaking' ||
-        state.phase === 'reconnecting')
-    );
-  }
-
   function callDurationSec() {
     if (!state.callStartedAt) return 0;
     var endedAt = state.callEndedAt || Date.now();
@@ -763,12 +752,8 @@
       if (event.key === 'Escape' && state.open) endCall(true, 'drawer_closed');
     });
     window.addEventListener('pagehide', function () {
+      freezeCallDuration();
       sendCallLog('page_hidden');
-    });
-    window.addEventListener('pageshow', function (event) {
-      if (!event.persisted || !callStillActive()) return;
-      // bfcache restore can continue the same call, so a later end may log again.
-      state.loggedInteractionId = '';
     });
     window.addEventListener('offline', function () {
       if (state.open && state.phase !== 'ended' && state.phase !== 'idle') {
